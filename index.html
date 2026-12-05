@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard Monitoring Banjir — Smart Disaster Mitigation</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg: #eff6ff;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #dbeafe;
+      --accent: #0284c7;
+      --aman: #15803d;
+      --siaga: #ca8a04;
+      --bahaya: #b91c1c;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 20px; }
+    .container { max-width: 1120px; margin: 0 auto; }
+
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between;
+      align-items: center; gap: 12px; margin-bottom: 18px;
+    }
+    header h1 { margin: 0; font-size: 1.35rem; color: #0c4a6e; }
+    header p { margin: 4px 0 0; color: var(--muted); font-size: 0.9rem; }
+
+    .header-status {
+      display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
+    }
+    .source-pill {
+      display: inline-block; padding: 3px 10px; border-radius: 999px;
+      font-size: 0.75rem; font-weight: 600;
+      background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd;
+    }
+    .source-pill.api-ok {
+      background: #dcfce7; color: #15803d; border-color: #86efac;
+    }
+    .source-pill.api-err {
+      background: #fee2e2; color: #b91c1c; border-color: #fca5a5;
+    }
+
+    .controls {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+      background: var(--card); padding: 12px; border-radius: 12px;
+      border: 1px solid var(--border); margin-bottom: 18px;
+      box-shadow: 0 2px 6px rgba(2, 132, 199, 0.06);
+    }
+    .controls input {
+      flex: 1; min-width: 240px; padding: 8px 12px; border-radius: 8px;
+      border: 1px solid #bfdbfe; background: #f8fafc; color: var(--text);
+    }
+    .controls input::placeholder { color: #94a3b8; }
+    button {
+      padding: 8px 14px; border-radius: 8px; border: none; cursor: pointer;
+      font-weight: 600; background: var(--accent); color: #ffffff; font-size: 0.85rem;
+    }
+    button:hover { filter: brightness(0.95); }
+    button.secondary { background: #e0f2fe; color: #0369a1; }
+    button.ghost { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; }
+    button.aman { background: #16a34a; color: #ffffff; }
+    button.siaga { background: #eab308; color: #0f172a; }
+    button.bahaya { background: #dc2626; color: #ffffff; }
+
+    .grid-3 {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 16px; margin-bottom: 18px;
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 16px;
+      box-shadow: 0 2px 6px rgba(2, 132, 199, 0.06);
+    }
+    .label { color: var(--muted); font-size: 0.85rem; font-weight: 600; margin-bottom: 6px; }
+    .value { font-size: 1.85rem; font-weight: 700; color: var(--text); }
+    .meta { margin-top: 8px; font-size: 0.8rem; color: var(--muted); }
+
+    .badge {
+      display: inline-block; padding: 6px 16px; border-radius: 999px;
+      font-weight: 700; font-size: 1rem; letter-spacing: 0.5px;
+    }
+    .badge.AMAN { background: #dcfce7; color: #15803d; border: 1px solid #86efac; }
+    .badge.SIAGA { background: #fef9c3; color: #a16207; border: 1px solid #fde047; }
+    .badge.BAHAYA { background: #fee2e2; color: #b91c1c; border: 1px solid #fca5a5; }
+
+    .grid-2 {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 16px;
+    }
+    .card-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 8px; gap: 8px;
+    }
+    .mini-btn {
+      padding: 4px 10px; font-size: 0.75rem; border-radius: 6px;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid #e0f2fe; }
+    th { color: var(--muted); font-weight: 600; }
+    .status-pill {
+      padding: 2px 8px; border-radius: 6px; font-weight: 700; font-size: 0.78rem;
+    }
+    .pill-AMAN { background: #dcfce7; color: #15803d; }
+    .pill-SIAGA { background: #fef9c3; color: #a16207; }
+    .pill-BAHAYA { background: #fee2e2; color: #b91c1c; }
+    .empty-row { color: var(--muted); text-align: center; padding: 16px 8px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Smart Disaster Mitigation — Dashboard Monitoring Banjir</h1>
+        <p>Sistem Peringatan Dini Potensi Banjir Perkotaan (SDG 11 &amp; SDG 13)</p>
+      </div>
+      <div class="header-status">
+        <span id="statusBadge" class="badge AMAN">AMAN</span>
+        <span id="sourceTag" class="source-pill">Simulasi Lokal (If-Else)</span>
+        <div class="meta" id="lastUpdate">Menunggu pembacaan data...</div>
+      </div>
+    </header>
+
+    <div class="controls">
+      <input id="apiUrl" type="text" placeholder="URL API Anggota 3 (contoh: https://xxxx.ngrok-free.app/status)" />
+      <button id="togglePollBtn">Mulai Polling API</button>
+      <button id="autoSimBtn" class="secondary">Auto Simulasi: OFF</button>
+      <button class="aman" onclick="pushSimulated(45, 12)">Uji Aman</button>
+      <button class="siaga" onclick="pushSimulated(145, 55)">Uji Siaga</button>
+      <button class="bahaya" onclick="pushSimulated(225, 82)">Uji Bahaya</button>
+      <button class="ghost" onclick="resetDashboard()">Reset Log</button>
+    </div>
+
+    <div class="grid-3">
+      <div class="card">
+        <div class="label">Tinggi Permukaan Air</div>
+        <div class="value"><span id="waterVal">0.0</span> <small style="font-size:1rem;color:var(--muted)">cm</small></div>
+        <div class="meta">Tiang sensor 300 cm (0 – 300 cm)</div>
+      </div>
+      <div class="card">
+        <div class="label">Curah Hujan</div>
+        <div class="value"><span id="rainVal">0.0</span> <small style="font-size:1rem;color:var(--muted)">mm/jam</small></div>
+        <div class="meta">Rentang potensiometer: 0 – 100 mm/jam</div>
+      </div>
+      <div class="card">
+        <div class="label">Rekomendasi / Status Aktuator</div>
+        <div class="value" id="riskVal" style="font-size:1.2rem;padding-top:6px;">AMAN (LED Hijau)</div>
+        <div class="meta" id="modeInfo">Logika: If-Else Sementara (Wokwi)</div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-header">
+          <div class="label" style="margin:0;">Grafik Tren Tinggi Air (cm) &amp; Curah Hujan (mm/jam)</div>
+        </div>
+        <canvas id="floodChart" height="190"></canvas>
+      </div>
+      <div class="card">
+        <div class="card-header">
+          <div class="label" style="margin:0;">Riwayat Pembacaan Terbaru</div>
+          <button class="ghost mini-btn" onclick="resetDashboard()">Bersihkan</button>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Waktu</th>
+              <th>Tinggi Air</th>
+              <th>Curah Hujan</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="logBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const TINGGI_TIANG_SENSOR = 300.0; // Sesuai Wokwi (cm)
+
+    const ctx = document.getElementById('floodChart').getContext('2d');
+    const chart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: [],
+        datasets: [
+          { label: 'Tinggi Air (cm)', data: [], borderColor: '#0284c7', backgroundColor: 'rgba(2, 132, 199, 0.14)', tension: 0.3, fill: true },
+          { label: 'Curah Hujan (mm/jam)', data: [], borderColor: '#0d9488', backgroundColor: 'rgba(13, 148, 136, 0.1)', tension: 0.3, fill: false }
+        ]
+      },
+      options: {
+        responsive: true,
+        scales: {
+          x: { ticks: { color: '#475569' }, grid: { color: '#f0f9ff' } },
+          y: { beginAtZero: true, max: 300, ticks: { color: '#475569' }, grid: { color: '#e0f2fe' } }
+        },
+        plugins: { legend: { labels: { color: '#0f172a' } } }
+      }
+    });
+
+    let pollTimer = null;
+    let autoSimTimer = null;
+    let step = 0;
+
+    function clamp(val, min, max) {
+      return Math.max(min, Math.min(max, Number(val) || 0));
+    }
+
+    function tinggiAirDariJarak(jarakCm) {
+      const tinggi = TINGGI_TIANG_SENSOR - Number(jarakCm);
+      return tinggi < 0 ? 0 : Math.min(TINGGI_TIANG_SENSOR, tinggi);
+    }
+
+    // LOGIKA SEMENTARA (IF-ELSE) SESUAI WOKWI SEBELUM DIGANTI PREDIKSI AI
+    function evaluateStatusIfElse(tinggiAir, curahHujan) {
+      const air = clamp(tinggiAir, 0, TINGGI_TIANG_SENSOR);
+      const hujan = clamp(curahHujan, 0, 100);
+
+      if (air >= 200 || (air >= 150 && hujan >= 70)) {
+        return 'BAHAYA';
+      } else if (air >= 120 || hujan >= 50) {
+        return 'SIAGA';
+      } else {
+        return 'AMAN';
+      }
+    }
+
+    function normalizeStatus(raw) {
+      const s = String(raw || '').toUpperCase();
+      if (s.includes('BAHAYA') || s.includes('DANGER') || s === '2') return 'BAHAYA';
+      if (s.includes('SIAGA') || s.includes('WARNING') || s === '1') return 'SIAGA';
+      return 'AMAN';
+    }
+
+    function setSourceBadge(label, stateClass = '') {
+      const tag = document.getElementById('sourceTag');
+      tag.textContent = label;
+      tag.className = `source-pill ${stateClass}`.trim();
+    }
+
+    function updateUI({ tinggi_air, curah_hujan, status, sumber, risiko, isAiPrediction = false, sourceState = '' }) {
+      const air = clamp(tinggi_air, 0, TINGGI_TIANG_SENSOR);
+      const rain = clamp(curah_hujan, 0, 100);
+      const st = normalizeStatus(status);
+      const now = new Date().toLocaleTimeString('id-ID', { hour12: false });
+
+      document.getElementById('waterVal').textContent = air.toFixed(1);
+      document.getElementById('rainVal').textContent = rain.toFixed(1);
+      document.getElementById('riskVal').textContent = risiko || (
+        st === 'BAHAYA' ? 'BAHAYA! (LED Merah & Sirine 1000 Hz)' :
+        st === 'SIAGA' ? 'SIAGA (LED Kuning — Waspada)' :
+        'AMAN (LED Hijau — Sirine Mati)'
+      );
+      document.getElementById('modeInfo').textContent = isAiPrediction
+        ? 'Logika: Prediksi Model AI'
+        : 'Logika: If-Else Sementara (Wokwi)';
+      document.getElementById('lastUpdate').textContent = `Sumber: ${sumber} • Update: ${now}`;
+      setSourceBadge(sumber, sourceState);
+
+      const badge = document.getElementById('statusBadge');
+      badge.textContent = st;
+      badge.className = `badge ${st}`;
+
+      chart.data.labels.push(now);
+      chart.data.datasets[0].data.push(air);
+      chart.data.datasets[1].data.push(rain);
+      if (chart.data.labels.length > 15) {
+        chart.data.labels.shift();
+        chart.data.datasets.forEach(d => d.data.shift());
+      }
+      chart.update();
+
+      const tbody = document.getElementById('logBody');
+      const emptyPlaceholder = tbody.querySelector('.empty-row');
+      if (emptyPlaceholder) emptyPlaceholder.parentElement.remove();
+
+      const row = document.createElement('tr');
+      row.innerHTML = `
+        <td>${now}</td>
+        <td>${air.toFixed(1)} cm</td>
+        <td>${rain.toFixed(1)} mm/jam</td>
+        <td><span class="status-pill pill-${st}">${st}</span></td>
+      `;
+      tbody.prepend(row);
+      while (tbody.children.length > 8) tbody.removeChild(tbody.lastChild);
+    }
+
+    function pushSimulated(baseAir, baseRain) {
+      const air = clamp(baseAir + (Math.random() * 6 - 3), 0, TINGGI_TIANG_SENSOR);
+      const rain = clamp(baseRain + (Math.random() * 4 - 2), 0, 100);
+      const status = evaluateStatusIfElse(air, rain);
+      updateUI({
+        tinggi_air: air,
+        curah_hujan: rain,
+        status,
+        sumber: 'Simulasi Lokal (If-Else)',
+        isAiPrediction: false
+      });
+    }
+
+    async function fetchFromApi() {
+      const url = document.getElementById('apiUrl').value.trim();
+      if (!url) return;
+      try {
+        const res = await fetch(url, { headers: { 'ngrok-skip-browser-warning': 'true' } });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+
+        const air = data.tinggi_air !== undefined
+          ? clamp(data.tinggi_air, 0, TINGGI_TIANG_SENSOR)
+          : data.jarak_cm !== undefined
+            ? tinggiAirDariJarak(data.jarak_cm)
+            : 0;
+        const rain = clamp(data.curah_hujan ?? 0, 0, 100);
+
+        const rawPred = data.prediction ?? data.status;
+        const hasAi = rawPred !== undefined && rawPred !== null && String(rawPred).trim() !== '';
+        const status = hasAi ? normalizeStatus(rawPred) : evaluateStatusIfElse(air, rain);
+
+        updateUI({
+          tinggi_air: air,
+          curah_hujan: rain,
+          status,
+          risiko: data.risiko ?? data.risk ?? '',
+          sumber: hasAi ? 'API Anggota 3 (AI)' : 'API Anggota 3 (If-Else)',
+          isAiPrediction: hasAi,
+          sourceState: 'api-ok'
+        });
+      } catch (err) {
+        setSourceBadge('API Belum Terhubung', 'api-err');
+        document.getElementById('lastUpdate').textContent = `API belum merespons (${err.message})`;
+      }
+    }
+
+    function resetDashboard() {
+      chart.data.labels = [];
+      chart.data.datasets.forEach(d => { d.data = []; });
+      chart.update();
+
+      const tbody = document.getElementById('logBody');
+      tbody.innerHTML = '<tr><td colspan="4" class="empty-row">Riwayat dibersihkan. Klik skenario uji atau aktifkan simulasi/API.</td></tr>';
+    }
+
+    document.getElementById('togglePollBtn').addEventListener('click', () => {
+      const btn = document.getElementById('togglePollBtn');
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+        btn.textContent = 'Mulai Polling API';
+      } else {
+        fetchFromApi();
+        pollTimer = setInterval(fetchFromApi, 1000);
+        btn.textContent = 'Stop Polling';
+      }
+    });
+
+    const autoBtn = document.getElementById('autoSimBtn');
+    const scenarios = [
+      [45, 12],
+      [75, 22],
+      [135, 52],
+      [160, 75],
+      [220, 82],
+      [145, 45],
+      [60, 15]
+    ];
+
+    autoBtn.addEventListener('click', () => {
+      if (autoSimTimer) {
+        clearInterval(autoSimTimer);
+        autoSimTimer = null;
+        autoBtn.textContent = 'Auto Simulasi: OFF';
+      } else {
+        autoBtn.textContent = 'Auto Simulasi: ON';
+        autoSimTimer = setInterval(() => {
+          const [air, rain] = scenarios[step % scenarios.length];
+          pushSimulated(air, rain);
+          step++;
+        }, 1000);
+      }
+    });
+
+    pushSimulated(50, 15);
+  </script>
+</body>
+</html>

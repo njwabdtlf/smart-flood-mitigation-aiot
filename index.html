@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard Peringatan Dini Banjir — Smart Disaster Mitigation</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+  <div class="container">
+    <!-- Header -->
+    <header class="header">
+      <div>
+        <h1>Sistem Peringatan Dini Banjir</h1>
+        <p class="subtitle">AIoT Smart Disaster Mitigation — Monitoring &amp; Prediksi Real-Time</p>
+      </div>
+      <div class="header-badges">
+        <span id="apiStatusBadge" class="api-badge offline">Mode Simulasi</span>
+        <span id="apiMessageBadge" class="api-sub-badge">Menggunakan kalkulasi lokal</span>
+      </div>
+    </header>
+
+    <!-- Status Banner -->
+    <section id="statusBanner" class="status-banner status-aman">
+      <div class="status-banner-main">
+        <div>
+          <span id="statusSourceLabel" class="source-pill">Simulasi / Skor Lokal</span>
+          <h2 id="statusTitle">Status: Aman</h2>
+          <p id="statusDesc">Kondisi normal. Tinggi air dan curah hujan berada dalam batas aman.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- KPI Cards -->
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <span class="kpi-label">Tinggi Muka Air</span>
+        <strong id="kpiTinggiAir" class="kpi-value">150.0 cm</strong>
+        <small id="kpiTinggiAirMeter" class="kpi-sub">1.50 m</small>
+      </div>
+
+      <div class="kpi-card">
+        <span class="kpi-label">Curah Hujan</span>
+        <strong id="kpiCurahHujan" class="kpi-value">45.0 mm</strong>
+        <small class="kpi-sub">Intensitas sensor hujan</small>
+      </div>
+
+      <div class="kpi-card">
+        <span class="kpi-label">Skor / Keyakinan (%)</span>
+        <strong id="kpiSkor" class="kpi-value">-</strong>
+        <small class="kpi-sub">Probabilitas / indeks risiko</small>
+      </div>
+
+      <div class="kpi-card">
+        <span class="kpi-label">Status Prediksi</span>
+        <strong id="kpiStatus" class="kpi-value status-aman">Aman</strong>
+        <small class="kpi-sub">Klasifikasi 3 kelas</small>
+      </div>
+    </section>
+
+    <!-- Main Control & Visualization Grid -->
+    <main class="main-grid">
+      <!-- Panel Kontrol -->
+      <section class="card control-card">
+        <h3>Kontrol Sumber Data &amp; Simulasi</h3>
+
+        <!-- Mode Switcher -->
+        <div class="mode-switch">
+          <button type="button" id="modeSimulasi" class="mode-btn active">Mode Simulasi</button>
+          <button type="button" id="modeApi" class="mode-btn">Mode API (/predict)</button>
+        </div>
+
+        <!-- Panel Konfigurasi API -->
+        <div id="apiConfigPanel" class="api-config hidden">
+          <label for="apiUrlInput">Endpoint FastAPI (<code>/predict</code>)</label>
+          <div class="api-input-group">
+            <input
+              type="text"
+              id="apiUrlInput"
+              value="http://hypnotize-tactless-gleaming.ngrok-free.dev/predict"
+              placeholder="http://[subdomain-ngrok].ngrok-free.dev/predict"
+            />
+            <button type="button" id="btnTestApi" class="btn-primary">Kirim</button>
+          </div>
+          <small class="hint">Pastikan server <code>uvicorn</code> dan <code>ngrok</code> sedang aktif.</small>
+        </div>
+
+        <!-- Sliders -->
+        <div class="slider-group">
+          <div class="slider-header">
+            <label for="sliderTinggiAir">Tinggi Air (cm)</label>
+            <span id="valSliderAir" class="slider-val">150 cm</span>
+          </div>
+          <input type="range" id="sliderTinggiAir" min="0" max="800" step="1" value="150" />
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-header">
+            <label for="sliderCurahHujan">Curah Hujan (mm)</label>
+            <span id="valSliderHujan" class="slider-val">45 mm</span>
+          </div>
+          <input type="range" id="sliderCurahHujan" min="0" max="300" step="1" value="45" />
+        </div>
+
+        <!-- Preset Tiga Kondisi Uji -->
+        <div class="preset-section">
+          <span class="preset-title">Preset Uji Kondisi:</span>
+          <div class="preset-buttons">
+            <button type="button" class="btn-preset aman" data-preset-air="150" data-preset-hujan="20">
+              Aman (150 cm, 20 mm)
+            </button>
+            <button type="button" class="btn-preset siaga" data-preset-air="500" data-preset-hujan="150">
+              Siaga (500 cm, 150 mm)
+            </button>
+            <button type="button" class="btn-preset bahaya" data-preset-air="700" data-preset-hujan="300">
+              Bahaya (700 cm, 300 mm)
+            </button>
+          </div>
+        </div>
+
+        <!-- Status Aktuator -->
+        <div class="actuator-box">
+          <h4>Respons Aktuator (Simulasi Hardware)</h4>
+          <div class="led-list">
+            <div id="indHijau" class="led-item hijau active">
+              <span class="dot"></span> LED Hijau
+            </div>
+            <div id="indKuning" class="led-item kuning">
+              <span class="dot"></span> LED Kuning
+            </div>
+            <div id="indMerah" class="led-item merah">
+              <span class="dot"></span> LED Merah
+            </div>
+            <div id="indBuzzer" class="led-item buzzer">
+              <span class="dot"></span> Buzzer: <strong id="buzzerText">Mati</strong>
+            </div>
+          </div>
+          <p id="actuatorSummary" class="actuator-summary">LED Hijau menyala &amp; Buzzer mati</p>
+        </div>
+      </section>
+
+      <!-- Panel Grafik -->
+      <section class="card chart-card">
+        <div class="card-header-row">
+          <h3>Tren Tinggi Air &amp; Curah Hujan</h3>
+        </div>
+        <div class="chart-wrapper">
+          <canvas id="floodChart"></canvas>
+        </div>
+      </section>
+    </main>
+
+    <!-- Tabel Log Riwayat -->
+    <section class="card log-card">
+      <div class="card-header-row">
+        <h3>Riwayat Pembacaan &amp; Prediksi</h3>
+        <button type="button" id="btnClearLog" class="btn-secondary">Bersihkan Log</button>
+      </div>
+      <div class="table-responsive">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Waktu</th>
+              <th>Tinggi Air</th>
+              <th>Curah Hujan</th>
+              <th>Status</th>
+              <th>Sumber</th>
+            </tr>
+          </thead>
+          <tbody id="logTableBody">
+            <tr>
+              <td colspan="6" class="empty-row">Belum ada data log.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

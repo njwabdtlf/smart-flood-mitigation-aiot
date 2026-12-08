@@ -36,13 +36,13 @@
     <section class="kpi-grid">
       <div class="kpi-card">
         <span class="kpi-label">Tinggi Muka Air</span>
-        <strong id="kpiTinggiAir" class="kpi-value">150.0 cm</strong>
-        <small id="kpiTinggiAirMeter" class="kpi-sub">1.50 m</small>
+        <strong id="kpiTinggiAir" class="kpi-value">50.0 cm</strong>
+        <small id="kpiTinggiAirMeter" class="kpi-sub">0.50 m</small>
       </div>
 
       <div class="kpi-card">
         <span class="kpi-label">Curah Hujan</span>
-        <strong id="kpiCurahHujan" class="kpi-value">45.0 mm</strong>
+        <strong id="kpiCurahHujan" class="kpi-value">10.0 mm/jam</strong>
         <small class="kpi-sub">Intensitas sensor hujan</small>
       </div>
 
@@ -73,48 +73,48 @@
 
         <!-- Panel Konfigurasi API -->
         <div id="apiConfigPanel" class="api-config hidden">
-          <label for="apiUrlInput">Endpoint FastAPI (<code>/predict</code>)</label>
+          <label for="apiUrlInput">Endpoint FastAPI (<code>/predict</code> atau <code>/latest</code>)</label>
           <div class="api-input-group">
             <input
               type="text"
               id="apiUrlInput"
-              value="http://hypnotize-tactless-gleaming.ngrok-free.dev/predict"
+              value="http://127.0.0.1:8000/predict"
               placeholder="http://[subdomain-ngrok].ngrok-free.dev/predict"
             />
             <button type="button" id="btnTestApi" class="btn-primary">Kirim</button>
           </div>
-          <small class="hint">Pastikan server <code>uvicorn</code> dan <code>ngrok</code> sedang aktif.</small>
+          <small class="hint">Mode API menampilkan data langsung dari server tanpa data buatan.</small>
         </div>
 
-        <!-- Sliders -->
+        <!-- Sliders (Skala 0-300 cm & 0-100 mm/jam) -->
         <div class="slider-group">
           <div class="slider-header">
             <label for="sliderTinggiAir">Tinggi Air (cm)</label>
-            <span id="valSliderAir" class="slider-val">150 cm</span>
+            <span id="valSliderAir" class="slider-val">50 cm</span>
           </div>
-          <input type="range" id="sliderTinggiAir" min="0" max="800" step="1" value="150" />
+          <input type="range" id="sliderTinggiAir" min="0" max="300" step="1" value="50" />
         </div>
 
         <div class="slider-group">
           <div class="slider-header">
-            <label for="sliderCurahHujan">Curah Hujan (mm)</label>
-            <span id="valSliderHujan" class="slider-val">45 mm</span>
+            <label for="sliderCurahHujan">Curah Hujan (mm/jam)</label>
+            <span id="valSliderHujan" class="slider-val">10 mm/jam</span>
           </div>
-          <input type="range" id="sliderCurahHujan" min="0" max="300" step="1" value="45" />
+          <input type="range" id="sliderCurahHujan" min="0" max="100" step="1" value="10" />
         </div>
 
         <!-- Preset Tiga Kondisi Uji -->
         <div class="preset-section">
           <span class="preset-title">Preset Uji Kondisi:</span>
           <div class="preset-buttons">
-            <button type="button" class="btn-preset aman" data-preset-air="150" data-preset-hujan="20">
-              Aman (150 cm, 20 mm)
+            <button type="button" class="btn-preset aman" data-preset-air="50" data-preset-hujan="10">
+              Aman (50 cm, 10 mm/jam)
             </button>
-            <button type="button" class="btn-preset siaga" data-preset-air="500" data-preset-hujan="150">
-              Siaga (500 cm, 150 mm)
+            <button type="button" class="btn-preset siaga" data-preset-air="150" data-preset-hujan="45">
+              Siaga (150 cm, 45 mm/jam)
             </button>
-            <button type="button" class="btn-preset bahaya" data-preset-air="700" data-preset-hujan="300">
-              Bahaya (700 cm, 300 mm)
+            <button type="button" class="btn-preset bahaya" data-preset-air="250" data-preset-hujan="85">
+              Bahaya (250 cm, 85 mm/jam)
             </button>
           </div>
         </div>
@@ -133,10 +133,10 @@
               <span class="dot"></span> LED Merah
             </div>
             <div id="indBuzzer" class="led-item buzzer">
-              <span class="dot"></span> Buzzer: <strong id="buzzerText">Mati</strong>
+              <span class="dot"></span> Buzzer: <strong id="buzzerText">OFF</strong>
             </div>
           </div>
-          <p id="actuatorSummary" class="actuator-summary">LED Hijau menyala &amp; Buzzer mati</p>
+          <p id="actuatorSummary" class="actuator-summary">LED Hijau Aktif, Buzzer OFF</p>
         </div>
       </section>
 

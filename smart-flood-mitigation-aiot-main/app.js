@@ -44,60 +44,65 @@ let pollingTimer = null;
 let totalLogCounter = 0;
 const logs = [];
 
-const chartCtx = document.getElementById("floodChart").getContext("2d");
-const floodChart = new Chart(chartCtx, {
-  type: "line",
-  data: {
-    labels: [],
-    datasets: [
-      {
-        label: "Tinggi Air (cm)",
-        data: [],
-        borderColor: "#0369a1",
-        backgroundColor: "rgba(3, 105, 161, 0.14)",
-        borderWidth: 2.5,
-        tension: 0.35,
-        fill: true,
-        pointRadius: 3,
+const chartCanvas = document.getElementById("floodChart");
+let floodChart = null;
+
+if (chartCanvas && typeof Chart !== "undefined") {
+  const chartCtx = chartCanvas.getContext("2d");
+  floodChart = new Chart(chartCtx, {
+    type: "line",
+    data: {
+      labels: [],
+      datasets: [
+        {
+          label: "Tinggi Air (cm)",
+          data: [],
+          borderColor: "#0369a1",
+          backgroundColor: "rgba(3, 105, 161, 0.14)",
+          borderWidth: 2.5,
+          tension: 0.35,
+          fill: true,
+          pointRadius: 3,
+        },
+        {
+          label: "Curah Hujan (mm/jam)",
+          data: [],
+          borderColor: "#38bdf8",
+          backgroundColor: "rgba(56, 189, 248, 0.14)",
+          borderWidth: 2.5,
+          tension: 0.35,
+          fill: true,
+          pointRadius: 3,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 250 },
+      interaction: { mode: "index", intersect: false },
+      plugins: {
+        legend: {
+          position: "top",
+          labels: { color: "#0f172a", usePointStyle: true },
+        },
       },
-      {
-        label: "Curah Hujan (mm)",
-        data: [],
-        borderColor: "#38bdf8",
-        backgroundColor: "rgba(56, 189, 248, 0.14)",
-        borderWidth: 2.5,
-        tension: 0.35,
-        fill: true,
-        pointRadius: 3,
-      },
-    ],
-  },
-  options: {
-    responsive: true,
-    maintainAspectRatio: false,
-    animation: { duration: 250 },
-    interaction: { mode: "index", intersect: false },
-    plugins: {
-      legend: {
-        position: "top",
-        labels: { color: "#0f172a", usePointStyle: true },
+      scales: {
+        x: {
+          ticks: { color: "#475569", maxTicksLimit: 8 },
+          grid: { color: "rgba(14, 165, 233, 0.12)" },
+        },
+        y: {
+          beginAtZero: true,
+          min: 0,
+          max: 300,
+          ticks: { color: "#475569", stepSize: 25 },
+          grid: { color: "rgba(14, 165, 233, 0.14)" },
+        },
       },
     },
-    scales: {
-      x: {
-        ticks: { color: "#475569", maxTicksLimit: 8 },
-        grid: { color: "rgba(14, 165, 233, 0.12)" },
-      },
-      y: {
-        beginAtZero: true,
-        min: 0,
-        max: 800,
-        ticks: { color: "#475569", stepSize: 50 },
-        grid: { color: "rgba(14, 165, 233, 0.14)" },
-      },
-    },
-  },
-});
+  });
+}
 
 function normalisasiStatus(rawStatus) {
   if (!rawStatus) return "Aman";
@@ -107,17 +112,23 @@ function normalisasiStatus(rawStatus) {
   return "Aman";
 }
 
+// Kalkulasi lokal sesuai skala model (0-300 cm, 0-100 mm/jam):
+// - Skenario 1: 50 cm, 10 mm/jam -> Aman
+// - Skenario 2: 150 cm, 45 mm/jam -> Siaga
+// - Skenario 3: 250 cm, 85 mm/jam -> Bahaya
 function hitungSkorLokal(tinggiAirCm, curahHujanMm) {
-  const airMeter = tinggiAirCm / 100;
-  const skorAir = Math.min(60, (airMeter / 8) * 60);
-  const skorHujan = Math.min(40, (curahHujanMm / 300) * 40);
-  const skor = Math.round(skorAir + skorHujan);
+  const airCm = Number(tinggiAirCm);
+  const hujanMm = Number(curahHujanMm);
+  const skorMentah = 0.6 * (airCm / 300.0) + 0.4 * (hujanMm / 100.0);
+  const skor = Math.round(skorMentah * 100);
 
   let status = "Aman";
-  if (skor >= 65 || tinggiAirCm >= 600 || curahHujanMm >= 220) {
+  if (skorMentah >= 0.65) {
     status = "Bahaya";
-  } else if (skor >= 35 || tinggiAirCm >= 350 || curahHujanMm >= 100) {
+  } else if (skorMentah >= 0.40) {
     status = "Siaga";
+  } else {
+    status = "Aman";
   }
 
   return { skor, status };
@@ -134,15 +145,25 @@ function setApiBadge(connected, labelText, detailText = "") {
   }
 }
 
-function tanganiUrlMati() {
+function hentikanPollingApi() {
+  if (pollingTimer) {
+    clearInterval(pollingTimer);
+    pollingTimer = null;
+  }
+}
+
+function tanganiUrlMati(pesanDetail = "Pastikan server FastAPI aktif lalu klik Kirim") {
   apiModeActive = false;
   hentikanPollingApi();
   localStorage.removeItem(STORAGE_API_URL_KEY);
-  setApiBadge(false, "Terputus", "Pastikan server FastAPI aktif lalu klik Kirim");
+  setApiBadge(false, "Terputus", pesanDetail);
 }
 
 function ekstrakSkorDariPayload(payload) {
-  if (payload.probabilitas_persen && typeof payload.probabilitas_persen === "object") {
+  if (payload && typeof payload.skor === "number" && !Number.isNaN(payload.skor)) {
+    return Math.round(payload.skor);
+  }
+  if (payload && payload.probabilitas_persen && typeof payload.probabilitas_persen === "object") {
     const probs = Object.values(payload.probabilitas_persen)
       .map(Number)
       .filter((n) => !Number.isNaN(n));
@@ -153,13 +174,17 @@ function ekstrakSkorDariPayload(payload) {
   return null;
 }
 
+// Mode API: 100% murni memakai nilai yang dikembalikan API tanpa membuat data sendiri
 async function kirimKeApi(endpoint, tinggiAirCm, curahHujanMm) {
   const targetUrl = (endpoint || "").trim();
   if (!targetUrl) throw new Error("URL endpoint API kosong");
 
   const response = await fetch(targetUrl, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "ngrok-skip-browser-warning": "true",
+    },
     body: JSON.stringify({
       tinggi_air_cm: Number(tinggiAirCm),
       curah_hujan_mm: Number(curahHujanMm),
@@ -168,30 +193,67 @@ async function kirimKeApi(endpoint, tinggiAirCm, curahHujanMm) {
 
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const payload = await response.json();
-  return {
-    status: normalisasiStatus(payload.status_banjir),
-    skor: ekstrakSkorDariPayload(payload),
-  };
-}
 
-async function ambilDataWokwiTerbaru(endpoint) {
-  const baseUrl = (endpoint || "").trim().replace(/\/predict\/?$/, "");
-  if (!baseUrl) throw new Error("Base URL kosong");
+  const inputDiterima = payload.input_diterima || {};
+  const rawAir = inputDiterima.tinggi_air_cm ?? payload.tinggi_air_cm;
+  const rawHujan = inputDiterima.curah_hujan_mm ?? payload.curah_hujan_mm;
 
-  const response = await fetch(`${baseUrl}/latest`);
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-
-  const payload = await response.json();
-  const airCm = Number(payload.input_diterima?.tinggi_air_cm ?? 150);
-  const hujanMm = Number(payload.input_diterima?.curah_hujan_mm ?? 20);
+  const airCm = rawAir !== undefined && rawAir !== null && !Number.isNaN(Number(rawAir))
+    ? Number(rawAir)
+    : null;
+  const hujanMm = rawHujan !== undefined && rawHujan !== null && !Number.isNaN(Number(rawHujan))
+    ? Number(rawHujan)
+    : null;
 
   return {
     airCm,
     hujanMm,
-    status: normalisasiStatus(payload.status_banjir),
+    status: payload.status_banjir ? normalisasiStatus(payload.status_banjir) : null,
     skor: ekstrakSkorDariPayload(payload),
-    sumber: payload.sumber || "Wokwi ESP32",
+    sumber: payload.sumber || "API /predict",
   };
+}
+
+async function ambilDataLatestDariApi(endpoint) {
+  const baseUrl = (endpoint || "").trim().replace(/\/(predict|latest)\/?$/, "");
+  if (!baseUrl) throw new Error("Base URL kosong");
+
+  const response = await fetch(`${baseUrl}/latest`, {
+    headers: { "ngrok-skip-browser-warning": "true" },
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+  const payload = await response.json();
+  const inputDiterima = payload.input_diterima || {};
+  const rawAir = inputDiterima.tinggi_air_cm ?? payload.tinggi_air_cm;
+  const rawHujan = inputDiterima.curah_hujan_mm ?? payload.curah_hujan_mm;
+
+  const airCm = rawAir !== undefined && rawAir !== null && !Number.isNaN(Number(rawAir))
+    ? Number(rawAir)
+    : null;
+  const hujanMm = rawHujan !== undefined && rawHujan !== null && !Number.isNaN(Number(rawHujan))
+    ? Number(rawHujan)
+    : null;
+
+  return {
+    airCm,
+    hujanMm,
+    status: payload.status_banjir ? normalisasiStatus(payload.status_banjir) : null,
+    skor: ekstrakSkorDariPayload(payload),
+    sumber: payload.sumber || "API /latest",
+  };
+}
+
+function updateKpiAngka(tinggiAirCm, curahHujanMm) {
+  if (kpiTinggiAir) {
+    kpiTinggiAir.textContent = tinggiAirCm !== null ? `${tinggiAirCm.toFixed(1)} cm` : "-";
+  }
+  if (kpiTinggiAirMeter) {
+    kpiTinggiAirMeter.textContent = tinggiAirCm !== null ? `${(tinggiAirCm / 100).toFixed(2)} m` : "-";
+  }
+  if (kpiCurahHujan) {
+    kpiCurahHujan.textContent = curahHujanMm !== null ? `${curahHujanMm.toFixed(1)} mm/jam` : "-";
+  }
 }
 
 function updateTampilanStatus(status, skor, sumberLabel) {
@@ -224,28 +286,36 @@ function updateTampilanStatus(status, skor, sumberLabel) {
     kpiSkor.textContent = skor !== null && skor !== undefined ? `${skor}` : "-";
   }
 
+  // Sesuai ketentuan kelas keluaran & aksi sistem:
+  // AMAN: LED Hijau Aktif, Buzzer OFF
+  // SIAGA: LED Kuning Aktif, Buzzer OFF
+  // BAHAYA: LED Merah Aktif, Buzzer ON
   indHijau?.classList.toggle("active", normalized === "Aman");
   indKuning?.classList.toggle("active", normalized === "Siaga");
   indMerah?.classList.toggle("active", normalized === "Bahaya");
 
   const buzzerAktif = normalized === "Bahaya";
-  const buzzerSingkat = normalized === "Siaga";
-  indBuzzer?.classList.toggle("active", buzzerAktif || buzzerSingkat);
+  indBuzzer?.classList.toggle("active", buzzerAktif);
 
   if (buzzerText) {
-    if (buzzerAktif) buzzerText.textContent = "Sirine Aktif";
-    else if (buzzerSingkat) buzzerText.textContent = "Bunyi Singkat";
-    else buzzerText.textContent = "Mati";
+    buzzerText.textContent = buzzerAktif ? "ON" : "OFF";
   }
 
   if (actuatorSummary) {
-    if (buzzerAktif) actuatorSummary.textContent = "LED Merah menyala & Sirine Buzzer aktif";
-    else if (buzzerSingkat) actuatorSummary.textContent = "LED Kuning menyala & Buzzer bunyi singkat";
-    else actuatorSummary.textContent = "LED Hijau menyala & Buzzer mati";
+    if (buzzerAktif) {
+      actuatorSummary.textContent = "LED Merah Aktif, Buzzer ON";
+    } else if (normalized === "Siaga") {
+      actuatorSummary.textContent = "LED Kuning Aktif, Buzzer OFF";
+    } else {
+      actuatorSummary.textContent = "LED Hijau Aktif, Buzzer OFF";
+    }
   }
 }
 
 function updateGrafik(waktuLabel, tinggiAirCm, curahHujanMm) {
+  if (!floodChart) return;
+  if (tinggiAirCm === null && curahHujanMm === null) return;
+
   floodChart.data.labels.push(waktuLabel);
   floodChart.data.datasets[0].data.push(tinggiAirCm);
   floodChart.data.datasets[1].data.push(curahHujanMm);
@@ -267,7 +337,7 @@ function tambahLog(waktuLabel, tinggiAirCm, curahHujanMm, status, sumber) {
     waktu: waktuLabel,
     airCm: tinggiAirCm,
     hujanMm: curahHujanMm,
-    status,
+    status: status || "-",
     sumber,
   });
 
@@ -283,14 +353,31 @@ function tambahLog(waktuLabel, tinggiAirCm, curahHujanMm, status, sumber) {
       <tr>
         <td>${item.no}</td>
         <td>${item.waktu}</td>
-        <td>${item.airCm.toFixed(1)} cm</td>
-        <td>${item.hujanMm.toFixed(1)} mm</td>
-        <td><span class="badge-status badge-${item.status.toLowerCase()}">${item.status}</span></td>
+        <td>${item.airCm !== null ? `${Number(item.airCm).toFixed(1)} cm` : "-"}</td>
+        <td>${item.hujanMm !== null ? `${Number(item.hujanMm).toFixed(1)} mm/jam` : "-"}</td>
+        <td><span class="badge-status badge-${String(item.status).toLowerCase()}">${item.status}</span></td>
         <td>${item.sumber}</td>
       </tr>
     `
     )
     .join("");
+}
+
+function terapkanDataApiKeUi(dataApi, waktuLabel) {
+  if (dataApi.airCm !== null && sliderTinggiAir) {
+    sliderTinggiAir.value = Math.round(dataApi.airCm);
+    if (valSliderAir) valSliderAir.textContent = `${Math.round(dataApi.airCm)} cm`;
+  }
+  if (dataApi.hujanMm !== null && sliderCurahHujan) {
+    sliderCurahHujan.value = Math.round(dataApi.hujanMm);
+    if (valSliderHujan) valSliderHujan.textContent = `${Math.round(dataApi.hujanMm)} mm/jam`;
+  }
+
+  updateKpiAngka(dataApi.airCm, dataApi.hujanMm);
+  setApiBadge(true, "Terhubung API", dataApi.status ? `Status: ${dataApi.status}` : "Data API diterima");
+  updateTampilanStatus(dataApi.status || "Aman", dataApi.skor, dataApi.sumber);
+  updateGrafik(waktuLabel, dataApi.airCm, dataApi.hujanMm);
+  tambahLog(waktuLabel, dataApi.airCm, dataApi.hujanMm, dataApi.status, dataApi.sumber);
 }
 
 function mulaiPollingApi() {
@@ -302,15 +389,8 @@ function mulaiPollingApi() {
   }, POLLING_INTERVAL_MS);
 }
 
-function hentikanPollingApi() {
-  if (pollingTimer) {
-    clearInterval(pollingTimer);
-    pollingTimer = null;
-  }
-}
-
 async function aktifkanModeApiLewatKirim() {
-  const endpoint = apiUrlInput?.value.trim() || DEFAULT_API_URL;
+  const endpoint = apiUrlInput?.value.trim() || "";
   const waktuLabel = new Date().toLocaleTimeString("id-ID", { hour12: false });
 
   if (btnTestApi) {
@@ -319,28 +399,29 @@ async function aktifkanModeApiLewatKirim() {
   }
 
   try {
-    const dataWokwi = await ambilDataWokwiTerbaru(endpoint);
+    let dataApi = null;
+    if (endpoint.toLowerCase().endsWith("/latest")) {
+      dataApi = await ambilDataLatestDariApi(endpoint);
+    } else {
+      const tinggiAirCm = parseFloat(sliderTinggiAir?.value ?? 50);
+      const curahHujanMm = parseFloat(sliderCurahHujan?.value ?? 10);
+      dataApi = await kirimKeApi(endpoint, tinggiAirCm, curahHujanMm);
+    }
+
     localStorage.setItem(STORAGE_API_URL_KEY, endpoint);
     apiModeActive = true;
     modeApiBtn?.classList.add("active");
     modeSimulasiBtn?.classList.remove("active");
 
-    if (sliderTinggiAir) sliderTinggiAir.value = Math.round(dataWokwi.airCm);
-    if (sliderCurahHujan) sliderCurahHujan.value = Math.round(dataWokwi.hujanMm);
-    if (valSliderAir) valSliderAir.textContent = `${Math.round(dataWokwi.airCm)} cm`;
-    if (valSliderHujan) valSliderHujan.textContent = `${Math.round(dataWokwi.hujanMm)} mm`;
+    terapkanDataApiKeUi(dataApi, waktuLabel);
 
-    if (kpiTinggiAir) kpiTinggiAir.textContent = `${dataWokwi.airCm.toFixed(1)} cm`;
-    if (kpiTinggiAirMeter) kpiTinggiAirMeter.textContent = `${(dataWokwi.airCm / 100).toFixed(2)} m`;
-    if (kpiCurahHujan) kpiCurahHujan.textContent = `${dataWokwi.hujanMm.toFixed(1)} mm`;
-
-    setApiBadge(true, "Terhubung (Live Wokwi)", `Status: ${dataWokwi.status}`);
-    updateTampilanStatus(dataWokwi.status, dataWokwi.skor, `Live ${dataWokwi.sumber}`);
-    updateGrafik(waktuLabel, dataWokwi.airCm, dataWokwi.hujanMm);
-    tambahLog(waktuLabel, dataWokwi.airCm, dataWokwi.hujanMm, dataWokwi.status, dataWokwi.sumber);
-    mulaiPollingApi();
+    if (!endpoint.toLowerCase().endsWith("/predict")) {
+      mulaiPollingApi();
+    } else {
+      hentikanPollingApi();
+    }
   } catch (err) {
-    tanganiUrlMati();
+    tanganiUrlMati(`Gagal terhubung ke API (${err.message})`);
   } finally {
     if (btnTestApi) {
       btnTestApi.disabled = false;
@@ -352,51 +433,28 @@ async function aktifkanModeApiLewatKirim() {
 async function prosesPembacaan(fromApiPolling = false) {
   const waktuLabel = new Date().toLocaleTimeString("id-ID", { hour12: false });
 
-  if (apiModeActive && fromApiPolling) {
-    const endpoint = apiUrlInput?.value.trim() || DEFAULT_API_URL;
-    try {
-      const dataWokwi = await ambilDataWokwiTerbaru(endpoint);
-
-      if (sliderTinggiAir) sliderTinggiAir.value = Math.round(dataWokwi.airCm);
-      if (sliderCurahHujan) sliderCurahHujan.value = Math.round(dataWokwi.hujanMm);
-      if (valSliderAir) valSliderAir.textContent = `${Math.round(dataWokwi.airCm)} cm`;
-      if (valSliderHujan) valSliderHujan.textContent = `${Math.round(dataWokwi.hujanMm)} mm`;
-
-      if (kpiTinggiAir) kpiTinggiAir.textContent = `${dataWokwi.airCm.toFixed(1)} cm`;
-      if (kpiTinggiAirMeter) kpiTinggiAirMeter.textContent = `${(dataWokwi.airCm / 100).toFixed(2)} m`;
-      if (kpiCurahHujan) kpiCurahHujan.textContent = `${dataWokwi.hujanMm.toFixed(1)} mm`;
-
-      setApiBadge(true, "Terhubung (Live Wokwi)", `Status: ${dataWokwi.status}`);
-      updateTampilanStatus(dataWokwi.status, dataWokwi.skor, `Live ${dataWokwi.sumber}`);
-      updateGrafik(waktuLabel, dataWokwi.airCm, dataWokwi.hujanMm);
-      tambahLog(waktuLabel, dataWokwi.airCm, dataWokwi.hujanMm, dataWokwi.status, dataWokwi.sumber);
-      return;
-    } catch (err) {
-      tanganiUrlMati();
-      return;
-    }
-  }
-
-  const tinggiAirCm = parseFloat(sliderTinggiAir?.value ?? 150);
-  const curahHujanMm = parseFloat(sliderCurahHujan?.value ?? 45);
-
-  if (kpiTinggiAir) kpiTinggiAir.textContent = `${tinggiAirCm.toFixed(1)} cm`;
-  if (kpiTinggiAirMeter) kpiTinggiAirMeter.textContent = `${(tinggiAirCm / 100).toFixed(2)} m`;
-  if (kpiCurahHujan) kpiCurahHujan.textContent = `${curahHujanMm.toFixed(1)} mm`;
-
   if (apiModeActive) {
-    const endpoint = apiUrlInput?.value.trim() || DEFAULT_API_URL;
+    const endpoint = apiUrlInput?.value.trim() || "";
     try {
-      const hasilApi = await kirimKeApi(endpoint, tinggiAirCm, curahHujanMm);
-      updateTampilanStatus(hasilApi.status, hasilApi.skor, "Manual API (/predict)");
-      updateGrafik(waktuLabel, tinggiAirCm, curahHujanMm);
-      tambahLog(waktuLabel, tinggiAirCm, curahHujanMm, hasilApi.status, "Manual /predict");
+      const dataApi = fromApiPolling
+        ? await ambilDataLatestDariApi(endpoint)
+        : await kirimKeApi(
+            endpoint,
+            parseFloat(sliderTinggiAir?.value ?? 0),
+            parseFloat(sliderCurahHujan?.value ?? 0)
+          );
+      terapkanDataApiKeUi(dataApi, waktuLabel);
       return;
     } catch (err) {
-      tanganiUrlMati();
+      tanganiUrlMati(`Koneksi API terputus (${err.message})`);
+      return;
     }
   }
 
+  const tinggiAirCm = parseFloat(sliderTinggiAir?.value ?? 50);
+  const curahHujanMm = parseFloat(sliderCurahHujan?.value ?? 10);
+
+  updateKpiAngka(tinggiAirCm, curahHujanMm);
   const lokal = hitungSkorLokal(tinggiAirCm, curahHujanMm);
   updateTampilanStatus(lokal.status, lokal.skor, "Simulasi / Skor Lokal");
   updateGrafik(waktuLabel, tinggiAirCm, curahHujanMm);
@@ -409,14 +467,14 @@ function pilihTabSimulasi() {
   modeSimulasiBtn?.classList.add("active");
   modeApiBtn?.classList.remove("active");
   apiConfigPanel?.classList.add("hidden");
-  setApiBadge(false, "Mode Simulasi", "Statis (menggunakan kalkulasi lokal)");
+  setApiBadge(false, "Mode Simulasi", "Menggunakan kalkulasi lokal");
   prosesPembacaan(false);
 }
 
 function bukaPanelApi() {
   apiConfigPanel?.classList.remove("hidden");
   if (!apiModeActive) {
-    setApiBadge(false, "Terputus", "Klik Kirim untuk menyambungkan ke Wokwi");
+    setApiBadge(false, "Belum Terhubung", "Masukkan URL API lalu klik Kirim");
   }
 }
 
@@ -426,12 +484,20 @@ btnTestApi?.addEventListener("click", aktifkanModeApiLewatKirim);
 
 sliderTinggiAir?.addEventListener("input", () => {
   if (valSliderAir) valSliderAir.textContent = `${sliderTinggiAir.value} cm`;
-  prosesPembacaan(false);
+  if (!apiModeActive) prosesPembacaan(false);
+});
+
+sliderTinggiAir?.addEventListener("change", () => {
+  if (apiModeActive) prosesPembacaan(false);
 });
 
 sliderCurahHujan?.addEventListener("input", () => {
-  if (valSliderHujan) valSliderHujan.textContent = `${sliderCurahHujan.value} mm`;
-  prosesPembacaan(false);
+  if (valSliderHujan) valSliderHujan.textContent = `${sliderCurahHujan.value} mm/jam`;
+  if (!apiModeActive) prosesPembacaan(false);
+});
+
+sliderCurahHujan?.addEventListener("change", () => {
+  if (apiModeActive) prosesPembacaan(false);
 });
 
 document.querySelectorAll("[data-preset-air]").forEach((btn) => {
@@ -444,7 +510,7 @@ document.querySelectorAll("[data-preset-air]").forEach((btn) => {
     }
     if (sliderCurahHujan && hujan !== null) {
       sliderCurahHujan.value = hujan;
-      if (valSliderHujan) valSliderHujan.textContent = `${hujan} mm`;
+      if (valSliderHujan) valSliderHujan.textContent = `${hujan} mm/jam`;
     }
     prosesPembacaan(false);
   });
@@ -453,19 +519,22 @@ document.querySelectorAll("[data-preset-air]").forEach((btn) => {
 btnClearLog?.addEventListener("click", () => {
   totalLogCounter = 0;
   logs.length = 0;
-  floodChart.data.labels = [];
-  floodChart.data.datasets[0].data = [];
-  floodChart.data.datasets[1].data = [];
-  floodChart.update();
+  if (floodChart) {
+    floodChart.data.labels = [];
+    floodChart.data.datasets[0].data = [];
+    floodChart.data.datasets[1].data = [];
+    floodChart.update();
+  }
   if (logTableBody) {
     logTableBody.innerHTML = `<tr><td colspan="6" class="empty-row">Belum ada data log.</td></tr>`;
   }
 });
 
-if (apiUrlInput) {
-  apiUrlInput.value = DEFAULT_API_URL;
+const savedApiUrl = localStorage.getItem(STORAGE_API_URL_KEY);
+if (apiUrlInput && savedApiUrl) {
+  apiUrlInput.value = savedApiUrl;
 }
 if (valSliderAir && sliderTinggiAir) valSliderAir.textContent = `${sliderTinggiAir.value} cm`;
-if (valSliderHujan && sliderCurahHujan) valSliderHujan.textContent = `${sliderCurahHujan.value} mm`;
+if (valSliderHujan && sliderCurahHujan) valSliderHujan.textContent = `${sliderCurahHujan.value} mm/jam`;
 
 prosesPembacaan(false);
